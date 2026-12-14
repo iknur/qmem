@@ -12,6 +12,22 @@ const DUAS = [
   "7:23", // Adam
   "27:19", // Sulayman
   "28:16", // Musa, repentance
+  "18:10", // people of the Cave
+  "28:24", // Musa at the well
+  "37:100", // Ibrahim, righteous offspring
+  "26:83", // Ibrahim, wisdom
+  "23:97", "23:98", // protection from shaytan
+  "23:118", // forgiveness and mercy
+  "17:80", // entering and leaving with truth
+  "2:201", // good in both worlds
+  "3:8", // steadfast hearts
+  "59:10", // for other believers
+  "2:156", // loss: inna lillahi wa inna ilayhi raji'un
+  "20:114", // knowledge: rabbi zidni ilman
+  "17:24", // parents
+  "25:74", // family
+  "3:173", // anxiety: hasbunallahu wa ni'mal wakil
+  "43:13", "43:14", // travel
 ];
 
 const BASMALA = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";

@@ -4,7 +4,7 @@
 
   // ---------------------------------------------------------------- data ----
   const DATA = window.QMEM_DATA;
-  const ITEMS = [...DATA.surahs, ...DATA.duas];
+  const ITEMS = [...DATA.surahs, ...DATA.duas, ...DATA.occasions];
   const ITEM_BY_ID = new Map(ITEMS.map((i) => [i.id, i]));
   const AYAH_INDEX = new Map();
   ITEMS.forEach((item) => item.ayahs.forEach((a) => AYAH_INDEX.set(a.key, { ayah: a, item })));
@@ -111,7 +111,7 @@
       if (!TRANS_BY_ID.has(s.settings.translationId)) s.settings.translationId = "kuliev";
       s.goal = Math.min(10, Math.max(1, Number(raw.goal) || 3));
       if (!ITEM_BY_ID.has(s.lastItemId)) s.lastItemId = "surah-1";
-      if (s.lastTab !== "dua") s.lastTab = "surah";
+      if (!["surah", "dua", "occasion"].includes(s.lastTab)) s.lastTab = "surah";
       return s;
     } catch (e) {
       return clone(DEFAULT_STATE);
@@ -242,13 +242,14 @@
 
   function renderMemorize() {
     const body = $("#home-body");
-    const list = homeTab === "dua" ? DATA.duas : DATA.surahs;
+    const list = homeTab === "dua" ? DATA.duas : homeTab === "occasion" ? DATA.occasions : DATA.surahs;
     const currentId = list.some((i) => i.id === state.lastItemId) ? state.lastItemId : list[0].id;
 
     body.innerHTML =
       '<div class="picker-tabs" role="tablist" aria-label="Что учить">' +
       '<button role="tab" data-ptab="surah" class="' + (homeTab === "surah" ? "active" : "") + '">Суры</button>' +
-      '<button role="tab" data-ptab="dua" class="' + (homeTab === "dua" ? "active" : "") + '">Дуа пророков</button>' +
+      '<button role="tab" data-ptab="dua" class="' + (homeTab === "dua" ? "active" : "") + '">Дуа Корана</button>' +
+      '<button role="tab" data-ptab="occasion" class="' + (homeTab === "occasion" ? "active" : "") + '">По случаю</button>' +
       "</div>" +
       '<div id="home-wheel"></div>' +
       '<div class="preview-card" id="preview"></div>' +
@@ -265,7 +266,7 @@
       b.addEventListener("click", () => {
         homeTab = b.dataset.ptab;
         state.lastTab = homeTab;
-        const nextList = homeTab === "dua" ? DATA.duas : DATA.surahs;
+        const nextList = homeTab === "dua" ? DATA.duas : homeTab === "occasion" ? DATA.occasions : DATA.surahs;
         if (!nextList.some((i) => i.id === state.lastItemId)) state.lastItemId = nextList[0].id;
         saveState();
         renderMemorize();
@@ -277,13 +278,18 @@
       list.map((i) => ({
         value: i.id,
         label: i.name,
-        sub: i.kind === "surah" ? i.subtitle + " · " + ayahWord(i.ayahs.length) : i.subtitle,
+        sub:
+          i.kind === "surah"
+            ? i.subtitle + " · " + ayahWord(i.ayahs.length)
+            : i.kind === "occasion"
+              ? i.ayahs.map((a) => a.key).join(" · ")
+              : i.subtitle,
       })),
       {
         value: currentId,
         itemHeight: 56,
         visibleItems: 5,
-        ariaLabel: homeTab === "dua" ? "Выбор дуа" : "Выбор суры",
+        ariaLabel: homeTab === "dua" ? "Выбор дуа" : homeTab === "occasion" ? "Выбор дуа по случаю" : "Выбор суры",
         onChange: (id) => {
           state.lastItemId = id;
           state.lastTab = homeTab;
@@ -299,10 +305,16 @@
     const item = ITEM_BY_ID.get(id);
     const preview = $("#preview");
     if (!item || !preview) return;
+    const extra =
+      item.kind === "surah"
+        ? " · " + ayahWord(item.ayahs.length)
+        : item.kind === "occasion"
+          ? " · " + item.ayahs.map((a) => a.key).join(" · ")
+          : "";
     preview.innerHTML =
       '<div class="preview-head">' +
       '<div><div class="preview-title">' + esc(item.name) + "</div>" +
-      '<div class="preview-sub">' + esc(item.subtitle) + (item.kind === "surah" ? " · " + ayahWord(item.ayahs.length) : "") + "</div></div>" +
+      '<div class="preview-sub">' + esc(item.subtitle) + extra + "</div></div>" +
       '<div class="preview-arabic arabic" dir="rtl">' + esc(item.arName) + "</div>" +
       "</div>" +
       '<p class="preview-why">' + esc(item.why) + "</p>" +
@@ -447,9 +459,9 @@
       '<button class="icon-btn fav' + (fav ? " active" : "") + '" data-action="fav" aria-label="В избранное" aria-pressed="' + fav + '">' + ICONS.star + "</button>" +
       '<button class="icon-btn mem' + (mem ? " active" : "") + '" data-action="mem" aria-label="Отметить заученным" aria-pressed="' + mem + '">' + ICONS.check + "</button>" +
       "</div></div>" +
-      '<div class="ayah-arabic arabic" dir="rtl">' + esc(ayah.ar) + "</div>" +
+      '<div class="ayah-arabic arabic" dir="rtl">' + (ayah.arHtml || esc(ayah.ar)) + "</div>" +
       '<div class="ayah-words">' +
-      ayah.words.map((w) => '<span class="word"><span class="word-ar arabic">' + esc(w.ar) + '</span><span class="word-ru">' + esc(w.ru) + "</span></span>").join("") +
+      ayah.words.map((w) => '<span class="word' + (w.focus ? " focus" : "") + '"><span class="word-ar arabic">' + esc(w.ar) + '</span><span class="word-ru">' + esc(w.ru) + "</span></span>").join("") +
       "</div>" +
       '<div class="ayah-ru">' + esc(ayahText(ayah)) + "</div>" +
       "</article>"
@@ -462,10 +474,10 @@
       '<div class="reader">' +
       '<div class="reader-head">' +
       '<button class="icon-btn back" data-action="back" aria-label="Назад">' + ICONS.back + "</button>" +
-      '<div class="reader-title"><h1>' + esc(item.name) + "</h1><p>" + esc(item.subtitle) + (item.kind === "surah" ? " · " + ayahWord(item.ayahs.length) : "") + "</p></div>" +
+      '<div class="reader-title"><h1>' + esc(item.name) + "</h1><p>" + esc(item.subtitle) + (item.kind === "surah" ? " · " + ayahWord(item.ayahs.length) : item.kind === "occasion" ? " · " + item.ayahs.map((a) => a.key).join(" · ") : "") + "</p></div>" +
       '<span class="reader-ar arabic" dir="rtl">' + esc(item.arName) + "</span>" +
       "</div>" +
-      '<div class="why-card"><span class="eyebrow">' + (item.kind === "surah" ? "Почему важна" : "Контекст") + "</span><p>" + esc(item.why) + "</p></div>" +
+      '<div class="why-card"><span class="eyebrow">' + (item.kind === "surah" ? "Почему важна" : item.kind === "occasion" ? "Когда читать" : "Контекст") + "</span><p>" + esc(item.why) + "</p></div>" +
       (item.kind === "surah" && item.number !== 1 ? '<div class="basmala arabic" dir="rtl">' + BASMALA + "</div>" : "") +
       '<div class="reader-controls">' +
       '<div class="toggle-row">' +
