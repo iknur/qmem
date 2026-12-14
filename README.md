@@ -30,6 +30,12 @@ python -m http.server 8765
 - **iPhone / Safari**: «Поделиться» → «На экран Домой».
 - **Windows / Edge или Chrome**: иконка установки в адресной строке.
 
+## Публикация на GitHub Pages
+
+В репозитории есть workflow `.github/workflows/pages.yml`. Включите его один раз:
+**Settings → Pages → Source → GitHub Actions**. После этого каждый пуш в `main`
+автоматически публикует приложение на `https://iknur.github.io/qmem/`.
+
 ## Структура
 
 ```
