@@ -63,7 +63,8 @@ function buildAyah(ayah) {
     key,
     n: ayah.ayah,
     ar: ayah.ar,
-    ru: ayah.ru,
+    ru: ayah.translations.kuliev,
+    translations: ayah.translations,
     audioNumber: ayah.audioNumber,
     words,
   };

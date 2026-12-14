@@ -16,6 +16,14 @@ const DUAS = [
 
 const BASMALA = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";
 const API = "https://api.alquran.cloud/v1";
+const TRANSLATIONS = [
+  "ru.kuliev",
+  "ru.osmanov",
+  "ru.porokhova",
+  "ru.abuadel",
+  "ru.krachkovsky",
+];
+const EDITIONS = ["quran-uthmani", ...TRANSLATIONS].join(",");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function getJson(url) {
@@ -31,8 +39,9 @@ async function getJson(url) {
   }
 }
 
-function pickAyah(ar, ru, surahNumber) {
-  if (!ar || !ru) throw new Error("Missing edition");
+function pickAyah(editions, surahNumber) {
+  const ar = editions.find((e) => e.edition.identifier === "quran-uthmani");
+  if (!ar) throw new Error("Missing Arabic edition");
   let tokens = ar.text.trim().split(/\s+/);
   // alquran.cloud prepends the basmala to the first ayah of every surah,
   // except Al-Fatiha where it is ayah 1 itself.
@@ -44,25 +53,35 @@ function pickAyah(ar, ru, surahNumber) {
   ) {
     tokens = tokens.slice(4);
   }
+  const translations = {};
+  for (const id of TRANSLATIONS) {
+    const edition = editions.find((e) => e.edition.identifier === id);
+    if (!edition) throw new Error("Missing translation " + id);
+    translations[id.replace("ru.", "")] = edition.text.trim();
+  }
   return {
     surah: surahNumber,
     ayah: ar.numberInSurah,
     audioNumber: ar.number,
     ar: tokens.join(" "),
-    ru: ru.text.trim(),
+    translations,
   };
 }
 
 const out = { surahs: [], duas: [] };
 
 for (const n of SURAHS) {
-  const data = await getJson(`${API}/surah/${n}/editions/quran-uthmani,ru.kuliev`);
+  const data = await getJson(`${API}/surah/${n}/editions/${EDITIONS}`);
+  const editions = data.data;
   out.surahs.push({
     number: n,
-    name: data.data[0].englishName,
-    arName: data.data[0].name,
-    ayahs: data.data[0].ayahs.map((_, i) =>
-      pickAyah(data.data[0].ayahs[i], data.data[1].ayahs[i], n)
+    name: editions[0].englishName,
+    arName: editions[0].name,
+    ayahs: editions[0].ayahs.map((_, i) =>
+      pickAyah(
+        editions.map((ed) => Object.assign({}, ed.ayahs[i], { edition: ed.edition })),
+        n
+      )
     ),
   });
   console.log(`surah ${n} ok`);
@@ -70,8 +89,8 @@ for (const n of SURAHS) {
 }
 
 for (const key of DUAS) {
-  const data = await getJson(`${API}/ayah/${key}/editions/quran-uthmani,ru.kuliev`);
-  out.duas.push(pickAyah(data.data[0], data.data[1], data.data[0].surah.number));
+  const data = await getJson(`${API}/ayah/${key}/editions/${EDITIONS}`);
+  out.duas.push(pickAyah(data.data, data.data[0].surah.number));
   console.log(`ayah ${key} ok`);
   await sleep(300);
 }

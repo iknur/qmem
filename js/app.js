@@ -9,6 +9,15 @@
   const AYAH_INDEX = new Map();
   ITEMS.forEach((item) => item.ayahs.forEach((a) => AYAH_INDEX.set(a.key, { ayah: a, item })));
 
+  const TRANSLATIONS = [
+    { id: "kuliev", name: "Кулиев", full: "Эльмир Кулиев" },
+    { id: "osmanov", name: "Османов", full: "Магомед-Нури Османов" },
+    { id: "porokhova", name: "Порохова", full: "Валерия Порохова" },
+    { id: "abuadel", name: "Абу Адель", full: "Абу Адель" },
+    { id: "krachkovsky", name: "Крачковский", full: "Игнатий Крачковский" },
+  ];
+  const TRANS_BY_ID = new Map(TRANSLATIONS.map((t) => [t.id, t]));
+
   const view = document.getElementById("view");
   const toastEl = document.getElementById("toast");
   const BASMALA = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";
@@ -71,6 +80,7 @@
     starBig: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
     target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
     clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>',
+    chevronDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
   };
 
   // --------------------------------------------------------------- state ----
@@ -79,7 +89,7 @@
     favourites: [],
     memorized: {},
     goal: 3,
-    settings: { arabic: true, words: true, translation: true },
+    settings: { arabic: true, words: true, translation: true, translationId: "kuliev" },
     lastItemId: "surah-1",
     lastTab: "surah",
   };
@@ -98,6 +108,7 @@
         }
       }
       s.settings = Object.assign(clone(DEFAULT_STATE.settings), raw.settings || {});
+      if (!TRANS_BY_ID.has(s.settings.translationId)) s.settings.translationId = "kuliev";
       s.goal = Math.min(10, Math.max(1, Number(raw.goal) || 3));
       if (!ITEM_BY_ID.has(s.lastItemId)) s.lastItemId = "surah-1";
       if (s.lastTab !== "dua") s.lastTab = "surah";
@@ -108,6 +119,10 @@
   }
 
   let state = loadState();
+  const transName = (id) => (TRANS_BY_ID.get(id) || TRANSLATIONS[0]).name;
+  const ayahText = (ayah) => ayah.translations[state.settings.translationId] || ayah.ru;
+  const transChipInner = (id) =>
+    '<span class="trans-name">' + esc(transName(id)) + "</span>" + ICONS.chevronDown;
   function saveState() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -366,7 +381,7 @@
       }
       for (const a of item.ayahs) {
         const arHit = qAr && normAr(a.ar).includes(qAr);
-        const ruHit = normRu(a.ru).includes(qRu);
+        const ruHit = Object.values(a.translations).some((t) => normRu(t).includes(qRu));
         const wordHit = a.words.some((w) => normRu(w.ru).includes(qRu));
         if (arHit || ruHit || wordHit) ayahHits.push({ item, ayah: a });
       }
@@ -436,7 +451,7 @@
       '<div class="ayah-words">' +
       ayah.words.map((w) => '<span class="word"><span class="word-ar arabic">' + esc(w.ar) + '</span><span class="word-ru">' + esc(w.ru) + "</span></span>").join("") +
       "</div>" +
-      '<div class="ayah-ru">' + esc(ayah.ru) + "</div>" +
+      '<div class="ayah-ru">' + esc(ayahText(ayah)) + "</div>" +
       "</article>"
     );
   }
@@ -457,6 +472,7 @@
       toggleChip("arabic", "Арабский", s.arabic) +
       toggleChip("words", "Разбор", s.words) +
       toggleChip("translation", "Перевод", s.translation) +
+      '<button class="chip trans-chip" data-action="translation" aria-label="Выбрать перевод смысла">' + transChipInner(s.translationId) + "</button>" +
       "</div>" +
       '<button class="btn ghost listen-all" data-action="listen-all">' + ICONS.play + "<span>Слушать всё</span></button>" +
       "</div>" +
@@ -465,7 +481,7 @@
       item.ayahs.map((a, i) => ayahCardHTML(item, a, i)).join("") +
       "</div>" +
       '<footer class="credit">' +
-      "<p>Текст Корана и перевод: alquran.cloud · перевод Э. Кулиева</p>" +
+      "<p>Текст Корана: alquran.cloud · переводы смысла: Э. Кулиев, М.-Н. Османов, В. Порохова, Абу Адель, И. Крачковский</p>" +
       "<p>Аудио: Мишари Рашид аль-Афаси · шрифт Amiri Quran (OFL)</p>" +
       "<p>Пословный разбор носит учебный характер.</p>" +
       "</footer></div>";
@@ -512,6 +528,7 @@
     });
 
     $('[data-action="listen-all"]').addEventListener("click", () => playAll(item));
+    $('[data-action="translation"]').addEventListener("click", openTranslationSheet);
 
     if (pendingScrollKey) {
       const target = document.getElementById("ayah-" + pendingScrollKey.replace(":", "-"));
@@ -533,6 +550,61 @@
     box.innerHTML =
       '<div class="mem-progress-top"><span>Заучено</span><b>' + done + " из " + total + "</b></div>" +
       '<div class="bar"><span style="width:' + pct + '%"></span></div>';
+  }
+
+  function applyTranslation(id) {
+    state.settings.translationId = id;
+    saveState();
+    $$(".ayah-card").forEach((card) => {
+      const entry = AYAH_INDEX.get(card.dataset.key);
+      if (!entry) return;
+      const el = card.querySelector(".ayah-ru");
+      if (el) el.textContent = ayahText(entry.ayah);
+    });
+    const nameEl = $(".trans-chip .trans-name");
+    if (nameEl) nameEl.textContent = transName(id);
+  }
+
+  function openTranslationSheet() {
+    if ($(".sheet-backdrop")) return;
+    const sheetRoot = document.createElement("div");
+    sheetRoot.className = "sheet-backdrop";
+    sheetRoot.innerHTML =
+      '<div class="sheet" role="dialog" aria-modal="true" aria-label="Выбор перевода смысла">' +
+      '<div class="sheet-head"><div><span class="eyebrow">Перевод смысла</span><strong>Выберите перевод</strong></div>' +
+      '<button class="icon-btn" data-close="1" aria-label="Закрыть">' + ICONS.close + "</button></div>" +
+      '<div id="translation-wheel"></div>' +
+      '<button class="btn primary" data-close="1">Готово</button>' +
+      "</div>";
+    document.body.appendChild(sheetRoot);
+    document.body.classList.add("sheet-open");
+    new window.WheelPicker(
+      $("#translation-wheel"),
+      TRANSLATIONS.map((t) => ({ value: t.id, label: t.name, sub: t.full })),
+      {
+        value: state.settings.translationId,
+        itemHeight: 52,
+        visibleItems: 5,
+        ariaLabel: "Перевод смысла",
+        onChange: applyTranslation,
+      }
+    );
+    requestAnimationFrame(() => sheetRoot.classList.add("open"));
+    setTimeout(() => $("#translation-wheel .wheel-scroll")?.focus(), 260);
+
+    const onKey = (e) => {
+      if (e.key === "Escape") close();
+    };
+    const close = () => {
+      sheetRoot.classList.remove("open");
+      document.body.classList.remove("sheet-open");
+      window.removeEventListener("keydown", onKey);
+      setTimeout(() => sheetRoot.remove(), 220);
+    };
+    window.addEventListener("keydown", onKey);
+    sheetRoot.addEventListener("click", (e) => {
+      if (e.target.closest("[data-close]") || e.target === sheetRoot) close();
+    });
   }
 
   function toggleFavourite(key, card) {
@@ -667,7 +739,7 @@
             '<article class="row-card">' +
             '<div class="row-head"><span class="row-title">' + esc(entry.item.name) + '</span><span class="muted">' + key + "</span></div>" +
             '<div class="row-ar arabic" dir="rtl">' + esc(entry.ayah.ar) + "</div>" +
-            '<div class="row-ru">' + esc(entry.ayah.ru) + "</div>" +
+            '<div class="row-ru">' + esc(ayahText(entry.ayah)) + "</div>" +
             '<div class="row-actions">' +
             '<button class="btn small" data-open="' + entry.item.id + '" data-ayah="' + key + '">Открыть</button>' +
             '<button class="icon-btn" data-unfav="' + key + '" aria-label="Убрать из избранного">' + ICONS.trash + "</button>" +
