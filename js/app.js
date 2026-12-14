@@ -4,7 +4,7 @@
 
   // ---------------------------------------------------------------- data ----
   const DATA = window.QMEM_DATA;
-  const ITEMS = [...DATA.surahs, ...DATA.duas, ...DATA.occasions];
+  const ITEMS = [...DATA.surahs, ...DATA.duas, ...DATA.occasions, ...DATA.sunna];
   const ITEM_BY_ID = new Map(ITEMS.map((i) => [i.id, i]));
   const AYAH_INDEX = new Map();
   ITEMS.forEach((item) => item.ayahs.forEach((a) => AYAH_INDEX.set(a.key, { ayah: a, item })));
@@ -114,7 +114,7 @@
       if (!TRANS_BY_ID.has(s.settings.translationId)) s.settings.translationId = "kuliev";
       s.goal = Math.min(10, Math.max(1, Number(raw.goal) || 3));
       if (!ITEM_BY_ID.has(s.lastItemId)) s.lastItemId = "surah-1";
-      if (!["surah", "dua", "occasion"].includes(s.lastTab)) s.lastTab = "surah";
+      if (!["surah", "dua", "occasion", "sunna"].includes(s.lastTab)) s.lastTab = "surah";
       s.focus = Object.assign({ active: false, itemId: null, index: 0 }, raw.focus || {});
       s.focus.index = Math.max(0, Number(s.focus.index) || 0);
       s.focus.active = !!s.focus.active;
@@ -269,7 +269,14 @@
 
   function renderMemorize() {
     const body = $("#home-body");
-    const list = homeTab === "dua" ? DATA.duas : homeTab === "occasion" ? DATA.occasions : DATA.surahs;
+    const list =
+      homeTab === "dua"
+        ? DATA.duas
+        : homeTab === "occasion"
+          ? DATA.occasions
+          : homeTab === "sunna"
+            ? DATA.sunna
+            : DATA.surahs;
     const currentId = list.some((i) => i.id === state.lastItemId) ? state.lastItemId : list[0].id;
 
     body.innerHTML =
@@ -277,6 +284,7 @@
       '<button role="tab" data-ptab="surah" class="' + (homeTab === "surah" ? "active" : "") + '">Суры</button>' +
       '<button role="tab" data-ptab="dua" class="' + (homeTab === "dua" ? "active" : "") + '">Дуа Корана</button>' +
       '<button role="tab" data-ptab="occasion" class="' + (homeTab === "occasion" ? "active" : "") + '">По случаю</button>' +
+      '<button role="tab" data-ptab="sunna" class="' + (homeTab === "sunna" ? "active" : "") + '">Из Сунны</button>' +
       "</div>" +
       '<div id="home-wheel"></div>' +
       '<div class="preview-card" id="preview"></div>' +
@@ -293,7 +301,14 @@
       b.addEventListener("click", () => {
         homeTab = b.dataset.ptab;
         state.lastTab = homeTab;
-        const nextList = homeTab === "dua" ? DATA.duas : homeTab === "occasion" ? DATA.occasions : DATA.surahs;
+        const nextList =
+          homeTab === "dua"
+            ? DATA.duas
+            : homeTab === "occasion"
+              ? DATA.occasions
+              : homeTab === "sunna"
+                ? DATA.sunna
+                : DATA.surahs;
         if (!nextList.some((i) => i.id === state.lastItemId)) state.lastItemId = nextList[0].id;
         saveState();
         renderMemorize();
@@ -316,7 +331,7 @@
         value: currentId,
         itemHeight: 56,
         visibleItems: 5,
-        ariaLabel: homeTab === "dua" ? "Выбор дуа" : homeTab === "occasion" ? "Выбор дуа по случаю" : "Выбор суры",
+        ariaLabel: homeTab === "dua" ? "Выбор дуа" : homeTab === "occasion" ? "Выбор дуа по случаю" : homeTab === "sunna" ? "Выбор из Сунны" : "Выбор суры",
         onChange: (id) => {
           state.lastItemId = id;
           state.lastTab = homeTab;
@@ -337,7 +352,9 @@
         ? " · " + ayahWord(item.ayahs.length)
         : item.kind === "occasion"
           ? " · " + item.ayahs.map((a) => a.key).join(" · ")
-          : "";
+          : item.kind === "sunna" && item.hadith
+            ? " · " + item.hadith.label
+            : "";
     preview.innerHTML =
       '<div class="preview-head">' +
       '<div><div class="preview-title">' + esc(item.name) + "</div>" +
@@ -354,23 +371,36 @@
   function renderSearch() {
     const body = $("#home-body");
     body.innerHTML =
-      '<div class="search-box">' + ICONS.search +
-      '<input id="search-input" type="text" inputmode="search" enterkeyhint="search" placeholder="Слово, аят или перевод…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="' + esc(searchQuery) + '">' +
-      '<button class="icon-btn" id="clear-search" aria-label="Очистить" ' + (searchQuery ? "" : "hidden") + ">" + ICONS.close + "</button>" +
-      "</div>" +
+      '<form class="search-box" id="search-form" role="search" novalidate>' +
+      '<label class="search-icon" for="search-input" aria-hidden="true">' + ICONS.search + "</label>" +
+      '<input id="search-input" type="search" name="q" enterkeyhint="search" placeholder="Слово, аят или перевод…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="' + esc(searchQuery) + '">' +
+      '<button class="icon-btn" type="button" id="clear-search" aria-label="Очистить" ' + (searchQuery ? "" : "hidden") + ">" + ICONS.close + "</button>" +
+      '<button class="search-submit" type="submit">Найти</button>' +
+      "</form>" +
       '<div id="search-results" class="search-results"></div>';
 
+    const form = $("#search-form");
     const input = $("#search-input");
     // Tapping anywhere in the search field focuses the input (helps on mobile).
     const focusInput = (e) => {
-      if (e.target.closest("#clear-search")) return;
+      if (e.target.closest("button")) return;
       if (document.activeElement !== input) input.focus();
     };
-    $(".search-box").addEventListener("click", focusInput);
-    $(".search-box").addEventListener("touchend", focusInput, { passive: true });
+    form.addEventListener("click", focusInput);
+    form.addEventListener("touchend", focusInput, { passive: true });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      searchQuery = input.value;
+      $("#clear-search").hidden = !searchQuery;
+      renderSearchResults();
+    });
     input.addEventListener("input", () => {
       searchQuery = input.value;
       $("#clear-search").hidden = !searchQuery;
+      renderSearchResults();
+    });
+    input.addEventListener("compositionend", () => {
+      searchQuery = input.value;
       renderSearchResults();
     });
     $("#clear-search").addEventListener("click", () => {
@@ -511,8 +541,10 @@
       '<div class="reader-title"><h1>' + esc(item.name) + "</h1><p>" + esc(item.subtitle) + (item.kind === "surah" ? " · " + ayahWord(item.ayahs.length) : item.kind === "occasion" ? " · " + item.ayahs.map((a) => a.key).join(" · ") : "") + "</p></div>" +
       '<span class="reader-ar arabic" dir="rtl">' + esc(item.arName) + "</span>" +
       "</div>" +
-      '<div class="why-card"><span class="eyebrow">' + (item.kind === "surah" ? "Почему важна" : item.kind === "occasion" ? "Когда читать" : "Контекст") + "</span><p>" + esc(item.why) + "</p></div>" +
-      (item.kind === "surah" && item.number !== 1 ? '<div class="basmala arabic" dir="rtl">' + BASMALA + "</div>" : "") +
+      '<div class="why-card"><span class="eyebrow">' + (item.kind === "surah" ? "Почему важна" : item.kind === "occasion" ? "Когда читать" : item.kind === "sunna" ? "Почему важно" : "Контекст") + "</span><p>" + esc(item.why) + "</p>" +
+      (item.hadith ? '<a class="hadith-link" href="' + esc(item.hadith.url) + '" target="_blank" rel="noopener">' + esc(item.hadith.label) + " на Sunnah.com " + ICONS.arrow + "</a>" : "") +
+      "</div>" +
+      ((item.kind === "surah" && item.number !== 1) || item.basmala ? '<div class="basmala arabic" dir="rtl">' + BASMALA + "</div>" : "") +
       '<div class="reader-controls">' +
       '<div class="toggle-row">' +
       toggleChip("arabic", "Арабский", s.arabic) +
@@ -824,7 +856,7 @@
     el.innerHTML =
       '<div class="focus-top"><span class="focus-counter"></span><span class="focus-name">' + esc(item.name) + "</span></div>" +
       '<div class="focus-body"><div class="focus-ayah arabic" dir="rtl"></div></div>' +
-      '<div class="focus-hint"><span>Свайп ← →</span><span>Двойной тап — выйти</span></div>';
+      '<div class="focus-hint"><span>Тап — следующий аят (после последнего — начало)</span><span>Двойной тап — выйти</span></div>';
     document.body.appendChild(el);
     document.body.classList.add("sheet-open");
 
@@ -847,8 +879,8 @@
     };
 
     const navigate = (delta) => {
-      const next = ctx.index + delta;
-      if (next < 0 || next >= item.ayahs.length) return;
+      const total = item.ayahs.length;
+      const next = (ctx.index + delta + total) % total; // wraps after the last ayah
       ctx.index = next;
       state.focus.index = next;
       saveState();
@@ -885,18 +917,21 @@
       const dy = e.clientY - ctx.start.y;
       const dt = Date.now() - ctx.start.t;
       ctx.start = null;
-      if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-        navigate(dx < 0 ? 1 : -1);
+      // Only a real tap counts: ignore drags and scrolling of long ayahs.
+      if (ctx.moved || Math.abs(dx) > 12 || Math.abs(dy) > 12 || dt > 450) return;
+      const now = Date.now();
+      if (now - ctx.lastTap < 340) {
+        if (ctx.prevIndex != null) {
+          ctx.index = ctx.prevIndex;
+          state.focus.index = ctx.index;
+          saveState();
+        }
+        ctx.close();
         return;
       }
-      if (!ctx.moved && dt < 300) {
-        const now = Date.now();
-        if (now - ctx.lastTap < 340) {
-          ctx.close();
-          return;
-        }
-        ctx.lastTap = now;
-      }
+      ctx.lastTap = now;
+      ctx.prevIndex = ctx.index;
+      navigate(1);
     });
 
     renderAyah(0);

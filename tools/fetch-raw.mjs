@@ -28,6 +28,9 @@ const DUAS = [
   "25:74", // family
   "3:173", // anxiety: hasbunallahu wa ni'mal wakil
   "43:13", "43:14", // travel
+  "18:1", "18:2", "18:3", "18:4", "18:5", "18:6", "18:7", "18:8", "18:9", "18:10", // al-Kahf, first 10
+  "2:255", // Ayat al-Kursi
+  "2:285", "2:286", // last two ayahs of al-Baqarah
 ];
 
 const BASMALA = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";

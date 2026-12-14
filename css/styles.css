@@ -197,6 +197,7 @@ a {
   display: flex;
   gap: 8px;
   justify-content: center;
+  flex-wrap: wrap;
   margin-bottom: 12px;
 }
 .picker-tabs button {
@@ -449,11 +450,15 @@ a {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
-.search-box > svg {
-  width: 18px;
-  height: 18px;
+.search-icon {
+  display: inline-flex;
   color: var(--muted);
   flex: none;
+  cursor: text;
+}
+.search-icon svg {
+  width: 18px;
+  height: 18px;
 }
 .search-box input {
   flex: 1;
@@ -466,6 +471,17 @@ a {
 }
 .search-box input::-webkit-search-cancel-button {
   display: none;
+}
+.search-submit {
+  flex: none;
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin: 4px 0;
+  font-size: 12.5px;
+  font-weight: 650;
 }
 .search-results {
   margin-top: 16px;
@@ -652,6 +668,23 @@ a {
 .why-card p {
   margin: 0;
   font-size: 13.5px;
+}
+.hadith-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--accent);
+  text-decoration: none;
+}
+.hadith-link svg {
+  width: 13px;
+  height: 13px;
+}
+.hadith-link:active {
+  opacity: 0.7;
 }
 .basmala {
   text-align: center;
