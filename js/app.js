@@ -1,0 +1,862 @@
+/* qmem — memorization of short surahs and duas. Vanilla JS, localStorage, PWA. */
+(function () {
+  "use strict";
+
+  // ---------------------------------------------------------------- data ----
+  const DATA = window.QMEM_DATA;
+  const ITEMS = [...DATA.surahs, ...DATA.duas];
+  const ITEM_BY_ID = new Map(ITEMS.map((i) => [i.id, i]));
+  const AYAH_INDEX = new Map();
+  ITEMS.forEach((item) => item.ayahs.forEach((a) => AYAH_INDEX.set(a.key, { ayah: a, item })));
+
+  const view = document.getElementById("view");
+  const toastEl = document.getElementById("toast");
+  const BASMALA = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";
+
+  // --------------------------------------------------------------- utils ----
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC_MAP[c]);
+
+  function plural(n, one, few, many) {
+    const n10 = n % 10;
+    const n100 = n % 100;
+    if (n10 === 1 && n100 !== 11) return one;
+    if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
+    return many;
+  }
+  const ayahWord = (n) => `${n} ${plural(n, "аят", "аята", "аятов")}`;
+
+  const dayKey = (ts) => {
+    const d = new Date(ts);
+    return (
+      d.getFullYear() +
+      "-" + String(d.getMonth() + 1).padStart(2, "0") +
+      "-" + String(d.getDate()).padStart(2, "0")
+    );
+  };
+  const todayKey = () => dayKey(Date.now());
+
+  function dayLabel(key) {
+    if (key === todayKey()) return "Сегодня";
+    const y = new Date();
+    y.setDate(y.getDate() - 1);
+    if (key === dayKey(y.getTime())) return "Вчера";
+    const [yy, mm, dd] = key.split("-").map(Number);
+    return new Date(yy, mm - 1, dd).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+  }
+
+  const normRu = (s) => String(s).toLowerCase().replace(/ё/g, "е");
+  const normAr = (s) =>
+    String(s)
+      .replace(/\u0670/g, "ا") // superscript alef counts as alef for search
+      .replace(/[\u0610-\u061A\u064B-\u065F\u06D6-\u06ED\u08F0-\u08FF]/g, "")
+      .replace(/[أإآٱ]/g, "ا")
+      .replace(/ى/g, "ي")
+      .replace(/\u0640/g, "");
+
+  // --------------------------------------------------------------- icons ----
+  const ICONS = {
+    play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>',
+    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>',
+    starBig: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+    target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>',
+  };
+
+  // --------------------------------------------------------------- state ----
+  const STORAGE_KEY = "qmem-state-v1";
+  const DEFAULT_STATE = {
+    favourites: [],
+    memorized: {},
+    goal: 3,
+    settings: { arabic: true, words: true, translation: true },
+    lastItemId: "surah-1",
+    lastTab: "surah",
+  };
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+
+  function loadState() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if (!raw || typeof raw !== "object") return clone(DEFAULT_STATE);
+      const s = Object.assign(clone(DEFAULT_STATE), raw);
+      s.favourites = Array.isArray(raw.favourites) ? raw.favourites.filter((k) => AYAH_INDEX.has(k)) : [];
+      s.memorized = {};
+      if (raw.memorized && typeof raw.memorized === "object") {
+        for (const [k, ts] of Object.entries(raw.memorized)) {
+          if (AYAH_INDEX.has(k) && Number(ts)) s.memorized[k] = Number(ts);
+        }
+      }
+      s.settings = Object.assign(clone(DEFAULT_STATE.settings), raw.settings || {});
+      s.goal = Math.min(10, Math.max(1, Number(raw.goal) || 3));
+      if (!ITEM_BY_ID.has(s.lastItemId)) s.lastItemId = "surah-1";
+      if (s.lastTab !== "dua") s.lastTab = "surah";
+      return s;
+    } catch (e) {
+      return clone(DEFAULT_STATE);
+    }
+  }
+
+  let state = loadState();
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      /* storage may be unavailable */
+    }
+  }
+
+  function countsByDay() {
+    const map = {};
+    for (const ts of Object.values(state.memorized)) {
+      const k = dayKey(ts);
+      map[k] = (map[k] || 0) + 1;
+    }
+    return map;
+  }
+
+  function streakDays() {
+    const counts = countsByDay();
+    const d = new Date();
+    d.setHours(12, 0, 0, 0);
+    if ((counts[dayKey(d.getTime())] || 0) < state.goal) d.setDate(d.getDate() - 1);
+    let streak = 0;
+    while ((counts[dayKey(d.getTime())] || 0) >= state.goal) {
+      streak++;
+      d.setDate(d.getDate() - 1);
+    }
+    return streak;
+  }
+
+  // --------------------------------------------------------------- toast ----
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2300);
+  }
+
+  // -------------------------------------------------------------- router ----
+  let pendingScrollKey = null;
+  let searchQuery = "";
+
+  function parseRoute() {
+    const hash = location.hash.replace(/^#\/?/, "") || "home";
+    const parts = hash.split("/");
+    return { name: parts[0] || "home", param: parts[1] || "" };
+  }
+
+  function setActiveTab(name) {
+    const tab = name === "read" || name === "home" ? "home" : name;
+    $$(".tabbar a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
+  }
+
+  function render() {
+    const r = parseRoute();
+    setActiveTab(r.name);
+    window.scrollTo(0, 0);
+    if (r.name === "read" && ITEM_BY_ID.has(r.param)) renderReader(ITEM_BY_ID.get(r.param));
+    else if (r.name === "favourites") renderFavourites();
+    else if (r.name === "goals") renderGoals();
+    else if (r.name === "history") renderHistory();
+    else renderHome(r.name === "home" ? r.param : "");
+  }
+
+  // ---------------------------------------------------------------- home ----
+  let homeTab = state.lastTab;
+  let homeWheel = null;
+
+  const TECHNIQUES = [
+    {
+      title: "3 × 3 × 3",
+      text: "Прочитай аят вслух три раза, глядя в текст; три раза почти без подсказки; три раза по памяти. Короткие циклы лучше долгой зубрёжки.",
+    },
+    {
+      title: "Сначала вспомни, потом проверь",
+      text: "Активное припоминание: попытка воспроизвести по памяти укрепляет её сильнее, чем перечитывание. Ошибка не провал — исправление запоминается.",
+    },
+    {
+      title: "Интервальные повторения",
+      text: "Возвращайся к аяту через 10 минут, час, день, три дня и неделю. Заученное хранится в истории — повторяй оттуда.",
+    },
+    {
+      title: "Понимай смысл",
+      text: "Связывай арабские слова с переводом: включи пословный разбор и проговори смысл аята своими словами.",
+    },
+    {
+      title: "Дели на куски",
+      text: "Учи фразами по 2–4 слова, затем соединяй их в аят: так рабочая память не перегружается.",
+    },
+    {
+      title: "Слушай и повторяй",
+      text: "Включи «Слушать всё», повторяй вслед за чтецом и воспроизводи по памяти перед сном и утром.",
+    },
+    {
+      title: "Применяй в намазе",
+      text: "Самое естественное повторение — читать выученное в молитве и дуа.",
+    },
+  ];
+
+  function renderHome(sub) {
+    const mode = sub === "search" ? "search" : "memorize";
+    view.innerHTML =
+      '<div class="segmented" role="tablist" aria-label="Режим главной страницы">' +
+      '<button role="tab" data-mode="memorize" class="' + (mode === "memorize" ? "active" : "") + '" aria-selected="' + (mode === "memorize") + '">Заучивание</button>' +
+      '<button role="tab" data-mode="search" class="' + (mode === "search" ? "active" : "") + '" aria-selected="' + (mode === "search") + '">Поиск</button>' +
+      "</div>" +
+      '<div id="home-body"></div>';
+    $$(".segmented button").forEach((b) =>
+      b.addEventListener("click", () => {
+        location.hash = b.dataset.mode === "search" ? "#/home/search" : "#/home";
+      })
+    );
+    if (mode === "search") renderSearch();
+    else renderMemorize();
+  }
+
+  function renderMemorize() {
+    const body = $("#home-body");
+    const list = homeTab === "dua" ? DATA.duas : DATA.surahs;
+    const currentId = list.some((i) => i.id === state.lastItemId) ? state.lastItemId : list[0].id;
+
+    body.innerHTML =
+      '<div class="picker-tabs" role="tablist" aria-label="Что учить">' +
+      '<button role="tab" data-ptab="surah" class="' + (homeTab === "surah" ? "active" : "") + '">Суры</button>' +
+      '<button role="tab" data-ptab="dua" class="' + (homeTab === "dua" ? "active" : "") + '">Дуа пророков</button>' +
+      "</div>" +
+      '<div id="home-wheel"></div>' +
+      '<div class="preview-card" id="preview"></div>' +
+      '<details class="techniques">' +
+      '<summary><span>Как запоминать</span><span class="techniques-hint">7 приёмов</span></summary>' +
+      '<div class="techniques-list">' +
+      TECHNIQUES.map(
+        (t, i) =>
+          '<div class="technique"><span class="technique-n">' + (i + 1) + "</span><div><strong>" + t.title + "</strong><p>" + t.text + "</p></div></div>"
+      ).join("") +
+      "</div></details>";
+
+    $$("[data-ptab]").forEach((b) =>
+      b.addEventListener("click", () => {
+        homeTab = b.dataset.ptab;
+        state.lastTab = homeTab;
+        const nextList = homeTab === "dua" ? DATA.duas : DATA.surahs;
+        if (!nextList.some((i) => i.id === state.lastItemId)) state.lastItemId = nextList[0].id;
+        saveState();
+        renderMemorize();
+      })
+    );
+
+    homeWheel = new window.WheelPicker(
+      $("#home-wheel"),
+      list.map((i) => ({
+        value: i.id,
+        label: i.name,
+        sub: i.kind === "surah" ? i.subtitle + " · " + ayahWord(i.ayahs.length) : i.subtitle,
+      })),
+      {
+        value: currentId,
+        itemHeight: 56,
+        visibleItems: 5,
+        ariaLabel: homeTab === "dua" ? "Выбор дуа" : "Выбор суры",
+        onChange: (id) => {
+          state.lastItemId = id;
+          state.lastTab = homeTab;
+          saveState();
+          updatePreview(id);
+        },
+      }
+    );
+    updatePreview(currentId);
+  }
+
+  function updatePreview(id) {
+    const item = ITEM_BY_ID.get(id);
+    const preview = $("#preview");
+    if (!item || !preview) return;
+    preview.innerHTML =
+      '<div class="preview-head">' +
+      '<div><div class="preview-title">' + esc(item.name) + "</div>" +
+      '<div class="preview-sub">' + esc(item.subtitle) + (item.kind === "surah" ? " · " + ayahWord(item.ayahs.length) : "") + "</div></div>" +
+      '<div class="preview-arabic arabic" dir="rtl">' + esc(item.arName) + "</div>" +
+      "</div>" +
+      '<p class="preview-why">' + esc(item.why) + "</p>" +
+      '<button class="btn primary" id="open-item">Открыть и учить ' + ICONS.arrow + "</button>";
+    $("#open-item").addEventListener("click", () => {
+      location.hash = "#/read/" + item.id;
+    });
+  }
+
+  function renderSearch() {
+    const body = $("#home-body");
+    body.innerHTML =
+      '<div class="search-box">' + ICONS.search +
+      '<input id="search-input" type="search" placeholder="Слово, аят или перевод…" autocomplete="off" spellcheck="false" value="' + esc(searchQuery) + '">' +
+      '<button class="icon-btn" id="clear-search" aria-label="Очистить" ' + (searchQuery ? "" : "hidden") + ">" + ICONS.close + "</button>" +
+      "</div>" +
+      '<div id="search-results" class="search-results"></div>';
+
+    const input = $("#search-input");
+    input.addEventListener("input", () => {
+      searchQuery = input.value;
+      $("#clear-search").hidden = !searchQuery;
+      renderSearchResults();
+    });
+    $("#clear-search").addEventListener("click", () => {
+      searchQuery = "";
+      input.value = "";
+      $("#clear-search").hidden = true;
+      input.focus();
+      renderSearchResults();
+    });
+    $("#search-results").addEventListener("click", (e) => {
+      const el = e.target.closest("[data-open]");
+      if (!el) return;
+      pendingScrollKey = el.dataset.ayah || null;
+      location.hash = "#/read/" + el.dataset.open;
+    });
+    renderSearchResults();
+  }
+
+  function renderSearchResults() {
+    const box = $("#search-results");
+    if (!box) return;
+    const q = searchQuery.trim();
+    if (!q) {
+      box.innerHTML =
+        '<div class="empty"><div class="empty-icon">' + ICONS.search + "</div>" +
+        "<h3>Ищите по всему содержимому</h3>" +
+        "<p>Введите русское или арабское слово, перевод, название суры или имя пророка.</p>" +
+        '<div class="quick-chips">' +
+        ["Аль-Ихляс", "Юнус", "терпение", "рассвет"].map((s) => '<button class="chip" data-quick="' + esc(s) + '">' + esc(s) + "</button>").join("") +
+        "</div></div>";
+      $$("[data-quick]", box).forEach((b) =>
+        b.addEventListener("click", () => {
+          searchQuery = b.dataset.quick;
+          $("#search-input").value = searchQuery;
+          $("#clear-search").hidden = false;
+          renderSearchResults();
+        })
+      );
+      return;
+    }
+
+    const qRu = normRu(q);
+    const qAr = normAr(q);
+    const itemHits = [];
+    const ayahHits = [];
+    const seenItems = new Set();
+
+    for (const item of ITEMS) {
+      const itemText = normRu(item.name + " " + item.subtitle + " " + item.why);
+      const itemAr = normAr(item.arName);
+      if (itemText.includes(qRu) || (qAr && itemAr.includes(qAr))) {
+        itemHits.push(item);
+        seenItems.add(item.id);
+      }
+      for (const a of item.ayahs) {
+        const arHit = qAr && normAr(a.ar).includes(qAr);
+        const ruHit = normRu(a.ru).includes(qRu);
+        const wordHit = a.words.some((w) => normRu(w.ru).includes(qRu));
+        if (arHit || ruHit || wordHit) ayahHits.push({ item, ayah: a });
+      }
+    }
+
+    if (!itemHits.length && !ayahHits.length) {
+      box.innerHTML =
+        '<div class="empty"><div class="empty-icon">' + ICONS.search + "</div>" +
+        "<h3>Ничего не найдено</h3><p>Попробуйте другое слово или арабский корень без огласовок.</p></div>";
+      return;
+    }
+
+    let html = "";
+    if (itemHits.length) {
+      html += '<h2 class="results-title">Суры и дуа</h2><div class="results-list">';
+      html += itemHits
+        .slice(0, 12)
+        .map(
+          (item) =>
+            '<button class="result-item" data-open="' + item.id + '">' +
+            '<span class="result-icon">' + (item.kind === "surah" ? ICONS.book : ICONS.star) + "</span>" +
+            '<span class="result-body"><span class="result-title">' + esc(item.name) + "</span>" +
+            '<span class="result-sub">' + esc(item.subtitle) + " · " + (item.kind === "surah" ? "сура" : "дуа") + "</span></span>" +
+            '<span class="result-arrow">' + ICONS.arrow + "</span></button>"
+        )
+        .join("");
+      html += "</div>";
+    }
+    if (ayahHits.length) {
+      html += '<h2 class="results-title">Аяты <span class="muted">' + ayahHits.length + "</span></h2><div class=\"results-list\">";
+      html += ayahHits
+        .slice(0, 40)
+        .map(
+          (h) =>
+            '<button class="result-ayah" data-open="' + h.item.id + '" data-ayah="' + h.ayah.key + '">' +
+            '<span class="result-head"><span>' + esc(h.item.name) + '</span><span class="muted">' + h.ayah.key + "</span></span>" +
+            '<span class="result-ar arabic" dir="rtl">' + esc(h.ayah.ar) + "</span>" +
+            '<span class="result-ru">' + esc(h.ayah.ru) + "</span></button>"
+        )
+        .join("");
+      html += "</div>";
+    }
+    box.innerHTML = html;
+  }
+
+  // -------------------------------------------------------------- reader ----
+  function toggleChip(key, label, on) {
+    return (
+      '<button class="chip toggle" data-toggle="' + key + '" aria-pressed="' + on + '">' +
+      '<span class="dot"></span>' + label + "</button>"
+    );
+  }
+
+  function ayahCardHTML(item, ayah, index) {
+    const fav = state.favourites.includes(ayah.key);
+    const mem = !!state.memorized[ayah.key];
+    return (
+      '<article class="ayah-card' + (mem ? " is-memorized" : "") + '" data-key="' + ayah.key + '" id="ayah-' + ayah.key.replace(":", "-") + '">' +
+      '<div class="ayah-top">' +
+      '<span class="ayah-num">' + (item.kind === "surah" ? index + 1 : ayah.key) + "</span>" +
+      '<div class="ayah-actions">' +
+      '<button class="icon-btn play" data-action="play" aria-label="Слушать аят"><span class="icon-play">' + ICONS.play + '</span><span class="icon-pause">' + ICONS.pause + "</span></button>" +
+      '<button class="icon-btn fav' + (fav ? " active" : "") + '" data-action="fav" aria-label="В избранное" aria-pressed="' + fav + '">' + ICONS.star + "</button>" +
+      '<button class="icon-btn mem' + (mem ? " active" : "") + '" data-action="mem" aria-label="Отметить заученным" aria-pressed="' + mem + '">' + ICONS.check + "</button>" +
+      "</div></div>" +
+      '<div class="ayah-arabic arabic" dir="rtl">' + esc(ayah.ar) + "</div>" +
+      '<div class="ayah-words">' +
+      ayah.words.map((w) => '<span class="word"><span class="word-ar arabic">' + esc(w.ar) + '</span><span class="word-ru">' + esc(w.ru) + "</span></span>").join("") +
+      "</div>" +
+      '<div class="ayah-ru">' + esc(ayah.ru) + "</div>" +
+      "</article>"
+    );
+  }
+
+  function renderReader(item) {
+    const s = state.settings;
+    view.innerHTML =
+      '<div class="reader">' +
+      '<div class="reader-head">' +
+      '<button class="icon-btn back" data-action="back" aria-label="Назад">' + ICONS.back + "</button>" +
+      '<div class="reader-title"><h1>' + esc(item.name) + "</h1><p>" + esc(item.subtitle) + (item.kind === "surah" ? " · " + ayahWord(item.ayahs.length) : "") + "</p></div>" +
+      '<span class="reader-ar arabic" dir="rtl">' + esc(item.arName) + "</span>" +
+      "</div>" +
+      '<div class="why-card"><span class="eyebrow">' + (item.kind === "surah" ? "Почему важна" : "Контекст") + "</span><p>" + esc(item.why) + "</p></div>" +
+      (item.kind === "surah" && item.number !== 1 ? '<div class="basmala arabic" dir="rtl">' + BASMALA + "</div>" : "") +
+      '<div class="reader-controls">' +
+      '<div class="toggle-row">' +
+      toggleChip("arabic", "Арабский", s.arabic) +
+      toggleChip("words", "Разбор", s.words) +
+      toggleChip("translation", "Перевод", s.translation) +
+      "</div>" +
+      '<button class="btn ghost listen-all" data-action="listen-all">' + ICONS.play + "<span>Слушать всё</span></button>" +
+      "</div>" +
+      '<div class="mem-progress" id="mem-progress"></div>' +
+      '<div class="ayah-list' + (s.arabic ? "" : " hide-arabic") + (s.words ? "" : " hide-words") + (s.translation ? "" : " hide-translation") + '" id="ayah-list">' +
+      item.ayahs.map((a, i) => ayahCardHTML(item, a, i)).join("") +
+      "</div>" +
+      '<footer class="credit">' +
+      "<p>Текст Корана и перевод: alquran.cloud · перевод Э. Кулиева</p>" +
+      "<p>Аудио: Мишари Рашид аль-Афаси · шрифт Amiri Quran (OFL)</p>" +
+      "<p>Пословный разбор носит учебный характер.</p>" +
+      "</footer></div>";
+
+    updateReaderProgress(item);
+
+    const list = $("#ayah-list");
+    $('[data-action="back"]').addEventListener("click", () => {
+      if (history.length > 1) history.back();
+      else location.hash = "#/home";
+    });
+
+    $$("[data-toggle]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.toggle;
+        state.settings[key] = !state.settings[key];
+        saveState();
+        btn.setAttribute("aria-pressed", String(state.settings[key]));
+        list.classList.toggle("hide-" + key, !state.settings[key]);
+        $$(key === "arabic" ? ".ayah-arabic" : key === "words" ? ".ayah-words" : ".ayah-ru", list).forEach((el) => el.classList.remove("revealed"));
+      })
+    );
+
+    list.addEventListener("click", (e) => {
+      const hiddenBlock = e.target.closest(".ayah-arabic, .ayah-words, .ayah-ru");
+      if (hiddenBlock && !hiddenBlock.classList.contains("revealed")) {
+        const parent = list;
+        const hidden =
+          (parent.classList.contains("hide-arabic") && hiddenBlock.classList.contains("ayah-arabic")) ||
+          (parent.classList.contains("hide-words") && hiddenBlock.classList.contains("ayah-words")) ||
+          (parent.classList.contains("hide-translation") && hiddenBlock.classList.contains("ayah-ru"));
+        if (hidden) {
+          hiddenBlock.classList.add("revealed");
+          return;
+        }
+      }
+      const btn = e.target.closest("[data-action]");
+      if (!btn) return;
+      const card = btn.closest(".ayah-card");
+      const key = card.dataset.key;
+      if (btn.dataset.action === "play") playAyah(key);
+      else if (btn.dataset.action === "fav") toggleFavourite(key, card);
+      else if (btn.dataset.action === "mem") toggleMemorized(key, card, item);
+    });
+
+    $('[data-action="listen-all"]').addEventListener("click", () => playAll(item));
+
+    if (pendingScrollKey) {
+      const target = document.getElementById("ayah-" + pendingScrollKey.replace(":", "-"));
+      if (target) {
+        setTimeout(() => target.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
+        target.classList.add("flash");
+        setTimeout(() => target.classList.remove("flash"), 1800);
+      }
+      pendingScrollKey = null;
+    }
+  }
+
+  function updateReaderProgress(item) {
+    const box = $("#mem-progress");
+    if (!box) return;
+    const done = item.ayahs.filter((a) => state.memorized[a.key]).length;
+    const total = item.ayahs.length;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    box.innerHTML =
+      '<div class="mem-progress-top"><span>Заучено</span><b>' + done + " из " + total + "</b></div>" +
+      '<div class="bar"><span style="width:' + pct + '%"></span></div>';
+  }
+
+  function toggleFavourite(key, card) {
+    const i = state.favourites.indexOf(key);
+    if (i >= 0) state.favourites.splice(i, 1);
+    else state.favourites.unshift(key);
+    saveState();
+    const btn = card.querySelector('[data-action="fav"]');
+    const on = state.favourites.includes(key);
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", String(on));
+    showToast(on ? "Аят в избранном" : "Убрано из избранного");
+  }
+
+  function toggleMemorized(key, card, item) {
+    if (state.memorized[key]) {
+      delete state.memorized[key];
+      showToast("Отметка снята");
+    } else {
+      state.memorized[key] = Date.now();
+      showToast("Заучено! " + ayahWord(Object.keys(state.memorized).length) + " в истории");
+    }
+    saveState();
+    const on = !!state.memorized[key];
+    card.classList.toggle("is-memorized", on);
+    const btn = card.querySelector('[data-action="mem"]');
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", String(on));
+    updateReaderProgress(item);
+  }
+
+  // --------------------------------------------------------------- audio ----
+  const audio = new Audio();
+  audio.preload = "none";
+  let playingKey = null;
+  let queue = [];
+  let queuePos = -1;
+  let queueActive = false;
+
+  const audioUrl = (ayah) => "https://cdn.islamic.network/quran/audio/128/ar.alafasy/" + ayah.audioNumber + ".mp3";
+
+  function updateAudioUI() {
+    $$(".ayah-card").forEach((card) => card.classList.toggle("playing", card.dataset.key === playingKey));
+    const btn = $(".listen-all");
+    if (btn) btn.classList.toggle("active", queueActive);
+  }
+
+  function startTrack(key) {
+    const entry = AYAH_INDEX.get(key);
+    if (!entry) return;
+    playingKey = key;
+    audio.src = audioUrl(entry.ayah);
+    audio
+      .play()
+      .then(updateAudioUI)
+      .catch(() => {
+        showToast("Не удалось включить аудио. Проверьте интернет.");
+        stopAudio();
+      });
+    updateAudioUI();
+  }
+
+  function playAyah(key) {
+    if (playingKey === key) {
+      if (audio.paused) {
+        audio.play();
+        updateAudioUI();
+      } else {
+        stopAudio();
+      }
+      return;
+    }
+    queueActive = false;
+    queue = [];
+    queuePos = -1;
+    startTrack(key);
+  }
+
+  function playAll(item) {
+    if (queueActive) {
+      stopAudio();
+      return;
+    }
+    queue = item.ayahs.map((a) => a.key);
+    queuePos = 0;
+    queueActive = true;
+    startTrack(queue[0]);
+  }
+
+  function stopAudio() {
+    audio.pause();
+    playingKey = null;
+    queue = [];
+    queuePos = -1;
+    queueActive = false;
+    updateAudioUI();
+  }
+
+  audio.addEventListener("ended", () => {
+    if (queueActive && queuePos + 1 < queue.length) {
+      queuePos++;
+      startTrack(queue[queuePos]);
+    } else {
+      stopAudio();
+    }
+  });
+  audio.addEventListener("error", () => {
+    if (audio.src) showToast("Аудио недоступно. Проверьте интернет.");
+  });
+
+  // ---------------------------------------------------------- favourites ----
+  function pageHead(title, sub) {
+    return '<div class="page-head"><h1 class="page-title">' + title + "</h1>" + (sub ? '<p class="page-sub">' + sub + "</p>" : "") + "</div>";
+  }
+
+  function emptyState(icon, title, text) {
+    return '<div class="empty"><div class="empty-icon">' + icon + "</div><h3>" + title + "</h3><p>" + text + "</p></div>";
+  }
+
+  function renderFavourites() {
+    const keys = state.favourites;
+    let html = pageHead("Избранное", keys.length ? keys.length + " " + plural(keys.length, "аят", "аята", "аятов") : "");
+    if (!keys.length) {
+      html += emptyState(ICONS.starBig, "Пока пусто", "Нажимайте звёздочку у аята, чтобы вернуться к нему позже.");
+    } else {
+      html += '<div class="row-list">';
+      html += keys
+        .map((key) => {
+          const entry = AYAH_INDEX.get(key);
+          if (!entry) return "";
+          return (
+            '<article class="row-card">' +
+            '<div class="row-head"><span class="row-title">' + esc(entry.item.name) + '</span><span class="muted">' + key + "</span></div>" +
+            '<div class="row-ar arabic" dir="rtl">' + esc(entry.ayah.ar) + "</div>" +
+            '<div class="row-ru">' + esc(entry.ayah.ru) + "</div>" +
+            '<div class="row-actions">' +
+            '<button class="btn small" data-open="' + entry.item.id + '" data-ayah="' + key + '">Открыть</button>' +
+            '<button class="icon-btn" data-unfav="' + key + '" aria-label="Убрать из избранного">' + ICONS.trash + "</button>" +
+            "</div></article>"
+          );
+        })
+        .join("");
+      html += "</div>";
+    }
+    view.innerHTML = '<div id="page-root">' + html + "</div>";
+    const root = $("#page-root");
+
+    root.addEventListener("click", (e) => {
+      const open = e.target.closest("[data-open]");
+      if (open) {
+        pendingScrollKey = open.dataset.ayah || null;
+        location.hash = "#/read/" + open.dataset.open;
+        return;
+      }
+      const un = e.target.closest("[data-unfav]");
+      if (un) {
+        state.favourites = state.favourites.filter((k) => k !== un.dataset.unfav);
+        saveState();
+        showToast("Убрано из избранного");
+        renderFavourites();
+      }
+    });
+  }
+
+  // --------------------------------------------------------------- goals ----
+  function renderGoals() {
+    view.innerHTML =
+      pageHead("Цели", "Маленькая ежедневная цель лучше большого рывка.") +
+      '<section class="card goal-card">' +
+      '<span class="eyebrow">Ежедневная цель</span>' +
+      '<div id="goal-wheel"></div>' +
+      '<p class="muted center small">Прокрутите, чтобы изменить</p>' +
+      "</section>" +
+      '<section class="card" id="goal-summary"></section>' +
+      '<section class="card week-card"><span class="eyebrow">Последние 7 дней</span><div class="week-chart" id="week-chart"></div></section>';
+
+    new window.WheelPicker(
+      $("#goal-wheel"),
+      Array.from({ length: 10 }, (_, i) => i + 1).map((n) => ({ value: n, label: ayahWord(n) })),
+      {
+        value: state.goal,
+        itemHeight: 48,
+        visibleItems: 5,
+        ariaLabel: "Ежедневная цель в аятах",
+        onChange: (n) => {
+          state.goal = Number(n);
+          saveState();
+          renderGoalSummary();
+          renderWeekChart();
+        },
+      }
+    );
+    renderGoalSummary();
+    renderWeekChart();
+  }
+
+  function renderGoalSummary() {
+    const box = $("#goal-summary");
+    if (!box) return;
+    const counts = countsByDay();
+    const today = counts[todayKey()] || 0;
+    const pct = Math.min(100, Math.round((today / state.goal) * 100));
+    const streak = streakDays();
+    const done = today >= state.goal;
+    box.innerHTML =
+      '<div class="goal-today">' +
+      '<div class="ring" style="--p:' + pct + '"><span>' + today + "/" + state.goal + "</span></div>" +
+      '<div class="goal-today-text">' +
+      "<strong>" + (done ? "Цель на сегодня выполнена" : "Сегодня") + "</strong>" +
+      '<p class="muted">' + today + " из " + state.goal + " " + plural(state.goal, "аята", "аятов", "аятов") + "</p>" +
+      (streak
+        ? '<p class="streak">Серия: ' + streak + " " + plural(streak, "день", "дня", "дней") + " подряд</p>"
+        : '<p class="muted small">Заучите аят, чтобы начать серию.</p>') +
+      "</div></div>";
+  }
+
+  function renderWeekChart() {
+    const box = $("#week-chart");
+    if (!box) return;
+    const counts = countsByDay();
+    const days = [];
+    const base = new Date();
+    base.setHours(12, 0, 0, 0);
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(base);
+      d.setDate(base.getDate() - i);
+      const key = dayKey(d.getTime());
+      days.push({ key, date: d, count: counts[key] || 0 });
+    }
+    box.innerHTML = days
+      .map((day) => {
+        const pct = Math.min(100, Math.round((day.count / state.goal) * 100));
+        const done = day.count >= state.goal;
+        return (
+          '<div class="week-col' + (day.key === todayKey() ? " today" : "") + '">' +
+          '<div class="week-bar-wrap"><div class="week-bar' + (done ? " done" : "") + '" style="height:' + (day.count ? Math.max(8, pct) : 0) + '%"></div></div>' +
+          '<span class="week-label">' + day.date.toLocaleDateString("ru-RU", { weekday: "short" }) + "</span>" +
+          '<span class="week-count">' + (day.count || "") + "</span>" +
+          "</div>"
+        );
+      })
+      .join("");
+  }
+
+  // ------------------------------------------------------------- history ----
+  function renderHistory() {
+    const entries = Object.entries(state.memorized)
+      .map(([key, ts]) => {
+        const entry = AYAH_INDEX.get(key);
+        return entry ? { key, ts, ayah: entry.ayah, item: entry.item } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.ts - a.ts);
+
+    const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
+    const weekCount = entries.filter((e) => e.ts >= weekAgo).length;
+
+    let html = pageHead("История", entries.length ? "Всё, что вы отметили заученным." : "");
+    html +=
+      '<div class="stat-row">' +
+      '<div class="stat"><b>' + entries.length + "</b><span>заучено</span></div>" +
+      '<div class="stat"><b>' + weekCount + "</b><span>за неделю</span></div>" +
+      '<div class="stat"><b>' + state.favourites.length + "</b><span>в избранном</span></div>" +
+      "</div>";
+
+    if (!entries.length) {
+      html += emptyState(ICONS.clock, "История пуста", "Отмечайте аяты галочкой в режиме заучивания — они появятся здесь.");
+    } else {
+      const groups = new Map();
+      for (const e of entries) {
+        const k = dayKey(e.ts);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(e);
+      }
+      for (const [key, list] of groups) {
+        html += '<h2 class="group-title">' + dayLabel(key) + ' <span class="muted">' + list.length + "</span></h2>";
+        html += list
+          .map(
+            (e) =>
+              '<article class="row-card hist-row">' +
+              '<div class="row-head"><span class="row-title">' + esc(e.item.name) + '</span><span class="muted">' + e.key + "</span></div>" +
+              '<div class="row-ar arabic" dir="rtl">' + esc(e.ayah.ar) + "</div>" +
+              '<div class="row-actions">' +
+              '<button class="btn small" data-open="' + e.item.id + '" data-ayah="' + e.key + '">Повторить</button>' +
+              '<button class="icon-btn" data-unmem="' + e.key + '" aria-label="Убрать из истории">' + ICONS.trash + "</button>" +
+              "</div></article>"
+          )
+          .join("");
+      }
+      html += '<button class="btn danger clear-history">Очистить историю</button>';
+    }
+    view.innerHTML = '<div id="page-root">' + html + "</div>";
+    const root = $("#page-root");
+
+    root.addEventListener("click", (e) => {
+      const open = e.target.closest("[data-open]");
+      if (open) {
+        pendingScrollKey = open.dataset.ayah || null;
+        location.hash = "#/read/" + open.dataset.open;
+        return;
+      }
+      const un = e.target.closest("[data-unmem]");
+      if (un) {
+        delete state.memorized[un.dataset.unmem];
+        saveState();
+        renderHistory();
+        return;
+      }
+      if (e.target.closest(".clear-history")) {
+        if (confirm("Очистить историю заучивания? Избранное останется.")) {
+          state.memorized = {};
+          saveState();
+          renderHistory();
+        }
+      }
+    });
+  }
+
+  // ----------------------------------------------------------------- init ----
+  window.addEventListener("hashchange", render);
+  render();
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    });
+  }
+})();
