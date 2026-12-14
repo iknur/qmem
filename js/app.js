@@ -81,6 +81,8 @@
     target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
     clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>',
     chevronDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+    focus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>',
+    train: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V18h6v-1.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"/></svg>',
   };
 
   // --------------------------------------------------------------- state ----
@@ -92,6 +94,7 @@
     settings: { arabic: true, words: true, translation: true, translationId: "kuliev" },
     lastItemId: "surah-1",
     lastTab: "surah",
+    focus: { active: false, itemId: null, index: 0 },
   };
   const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -112,6 +115,13 @@
       s.goal = Math.min(10, Math.max(1, Number(raw.goal) || 3));
       if (!ITEM_BY_ID.has(s.lastItemId)) s.lastItemId = "surah-1";
       if (!["surah", "dua", "occasion"].includes(s.lastTab)) s.lastTab = "surah";
+      s.focus = Object.assign({ active: false, itemId: null, index: 0 }, raw.focus || {});
+      s.focus.index = Math.max(0, Number(s.focus.index) || 0);
+      s.focus.active = !!s.focus.active;
+      if (!s.focus.itemId || !ITEM_BY_ID.has(s.focus.itemId)) {
+        s.focus.active = false;
+        s.focus.itemId = null;
+      }
       return s;
     } catch (e) {
       return clone(DEFAULT_STATE);
@@ -179,6 +189,8 @@
 
   function render() {
     const r = parseRoute();
+    if (focusCtx) focusCtx.close();
+    if (trainCtx) trainCtx.close();
     setActiveTab(r.name);
     window.scrollTo(0, 0);
     if (r.name === "read" && ITEM_BY_ID.has(r.param)) renderReader(ITEM_BY_ID.get(r.param));
@@ -328,12 +340,17 @@
     const body = $("#home-body");
     body.innerHTML =
       '<div class="search-box">' + ICONS.search +
-      '<input id="search-input" type="search" placeholder="Слово, аят или перевод…" autocomplete="off" spellcheck="false" value="' + esc(searchQuery) + '">' +
+      '<input id="search-input" type="text" inputmode="search" enterkeyhint="search" placeholder="Слово, аят или перевод…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="' + esc(searchQuery) + '">' +
       '<button class="icon-btn" id="clear-search" aria-label="Очистить" ' + (searchQuery ? "" : "hidden") + ">" + ICONS.close + "</button>" +
       "</div>" +
       '<div id="search-results" class="search-results"></div>';
 
     const input = $("#search-input");
+    // Tapping anywhere in the search field focuses the input (helps on mobile).
+    $(".search-box").addEventListener("click", (e) => {
+      if (e.target.closest("#clear-search")) return;
+      input.focus();
+    });
     input.addEventListener("input", () => {
       searchQuery = input.value;
       $("#clear-search").hidden = !searchQuery;
@@ -486,7 +503,11 @@
       toggleChip("translation", "Перевод", s.translation) +
       '<button class="chip trans-chip" data-action="translation" aria-label="Выбрать перевод смысла">' + transChipInner(s.translationId) + "</button>" +
       "</div>" +
+      '<div class="listen-row">' +
       '<button class="btn ghost listen-all" data-action="listen-all">' + ICONS.play + "<span>Слушать всё</span></button>" +
+      '<button class="btn ghost mode-btn" data-action="focus">' + ICONS.focus + "<span>Фокус</span></button>" +
+      '<button class="btn ghost mode-btn" data-action="train">' + ICONS.train + "<span>Тренировка</span></button>" +
+      "</div>" +
       "</div>" +
       '<div class="mem-progress" id="mem-progress"></div>' +
       '<div class="ayah-list' + (s.arabic ? "" : " hide-arabic") + (s.words ? "" : " hide-words") + (s.translation ? "" : " hide-translation") + '" id="ayah-list">' +
@@ -541,6 +562,8 @@
 
     $('[data-action="listen-all"]').addEventListener("click", () => playAll(item));
     $('[data-action="translation"]').addEventListener("click", openTranslationSheet);
+    $('[data-action="focus"]').addEventListener("click", () => openFocusMode(item, currentAyahIndex()));
+    $('[data-action="train"]').addEventListener("click", () => openTrainMode(item, currentAyahIndex()));
 
     if (pendingScrollKey) {
       const target = document.getElementById("ayah-" + pendingScrollKey.replace(":", "-"));
@@ -550,6 +573,10 @@
         setTimeout(() => target.classList.remove("flash"), 1800);
       }
       pendingScrollKey = null;
+    }
+
+    if (state.focus.active) {
+      openFocusMode(item, state.focus.itemId === item.id ? state.focus.index : 0);
     }
   }
 
@@ -726,6 +753,258 @@
   audio.addEventListener("error", () => {
     if (audio.src) showToast("Аудио недоступно. Проверьте интернет.");
   });
+
+  // ------------------------------------------------------- focus / train ----
+  let focusCtx = null;
+  let trainCtx = null;
+
+  const TRAIN_STEPS = [
+    { title: "Слушай", hint: "Включи аят и следи за арабским текстом. Постарайся услышать уже знакомые слова." },
+    { title: "Повтори вслух", hint: "Метод 3×3×3: три раза глядя в текст, три раза без подсказки, три раза по памяти." },
+    { title: "Вспомни", hint: "Активное припоминание укрепляет память сильнее перечитывания. Сначала попробуй вспомнить, потом открой." },
+    { title: "Проверь себя", hint: "Честно оцени: если слова выпали, повтори аят ещё раз, прежде чем идти дальше." },
+  ];
+
+  const clampIndex = (item, i) => Math.max(0, Math.min(item.ayahs.length - 1, i || 0));
+
+  function currentAyahIndex() {
+    const cards = $$(".ayah-card");
+    if (!cards.length) return 0;
+    const mid = window.innerHeight / 2;
+    let best = 0;
+    let bestDist = Infinity;
+    cards.forEach((card, i) => {
+      const r = card.getBoundingClientRect();
+      const dist = Math.abs(r.top + r.height / 2 - mid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    });
+    return best;
+  }
+
+  function markMemorized(key, item) {
+    if (state.memorized[key]) return;
+    const card = document.querySelector('.ayah-card[data-key="' + key + '"]');
+    if (card) toggleMemorized(key, card, item);
+    else {
+      state.memorized[key] = Date.now();
+      saveState();
+      showToast("Заучено!");
+    }
+  }
+
+  // Focus mode: Arabic only, swipe between ayahs, double tap to leave.
+  function openFocusMode(item, startIndex) {
+    if (focusCtx) return;
+    const index = clampIndex(item, startIndex);
+    state.focus = { active: true, itemId: item.id, index };
+    saveState();
+
+    const el = document.createElement("div");
+    el.className = "mode-overlay focus-overlay";
+    el.innerHTML =
+      '<div class="focus-top"><span class="focus-counter"></span><span class="focus-name">' + esc(item.name) + "</span></div>" +
+      '<div class="focus-body"><div class="focus-ayah arabic" dir="rtl"></div></div>' +
+      '<div class="focus-hint"><span>Свайп ← →</span><span>Двойной тап — выйти</span></div>';
+    document.body.appendChild(el);
+    document.body.classList.add("sheet-open");
+
+    const ctx = { el, item, index, lastTap: 0, start: null, moved: false };
+    focusCtx = ctx;
+
+    const renderAyah = (direction) => {
+      const ayah = item.ayahs[ctx.index];
+      const box = el.querySelector(".focus-ayah");
+      box.innerHTML = ayah.arHtml || esc(ayah.ar);
+      const n = ayah.words.length;
+      const base = n > 30 ? 24 : n > 20 ? 28 : n > 12 ? 32 : 40;
+      box.style.fontSize = "min(" + base + "px, 9vw)";
+      el.querySelector(".focus-counter").textContent = ctx.index + 1 + " / " + item.ayahs.length;
+      if (direction) {
+        box.classList.remove("in-next", "in-prev");
+        void box.offsetWidth;
+        box.classList.add(direction > 0 ? "in-next" : "in-prev");
+      }
+    };
+
+    const navigate = (delta) => {
+      const next = ctx.index + delta;
+      if (next < 0 || next >= item.ayahs.length) return;
+      ctx.index = next;
+      state.focus.index = next;
+      saveState();
+      renderAyah(delta);
+    };
+
+    ctx.close = () => {
+      window.removeEventListener("keydown", ctx.onKey);
+      el.remove();
+      focusCtx = null;
+      document.body.classList.remove("sheet-open");
+      state.focus.active = false;
+      saveState();
+    };
+    ctx.onKey = (e) => {
+      if (e.key === "Escape") ctx.close();
+      else if (e.key === "ArrowLeft") navigate(1);
+      else if (e.key === "ArrowRight") navigate(-1);
+    };
+    window.addEventListener("keydown", ctx.onKey);
+
+    el.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      ctx.start = { x: e.clientX, y: e.clientY, t: Date.now() };
+      ctx.moved = false;
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (!ctx.start) return;
+      if (Math.abs(e.clientX - ctx.start.x) > 10 || Math.abs(e.clientY - ctx.start.y) > 10) ctx.moved = true;
+    });
+    el.addEventListener("pointerup", (e) => {
+      if (!ctx.start) return;
+      const dx = e.clientX - ctx.start.x;
+      const dy = e.clientY - ctx.start.y;
+      const dt = Date.now() - ctx.start.t;
+      ctx.start = null;
+      if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        navigate(dx < 0 ? 1 : -1);
+        return;
+      }
+      if (!ctx.moved && dt < 300) {
+        const now = Date.now();
+        if (now - ctx.lastTap < 340) {
+          ctx.close();
+          return;
+        }
+        ctx.lastTap = now;
+      }
+    });
+
+    renderAyah(0);
+  }
+
+  // Auto-training mode: a guided sequence of memorization techniques.
+  function openTrainMode(item, startIndex) {
+    if (trainCtx) return;
+    const el = document.createElement("div");
+    el.className = "mode-overlay train-overlay";
+    el.innerHTML = '<div class="train-shell"></div>';
+    document.body.appendChild(el);
+    document.body.classList.add("sheet-open");
+
+    const ctx = { el, item, index: clampIndex(item, startIndex), step: 0, repeats: 0, revealed: false, finished: false };
+    trainCtx = ctx;
+
+    ctx.close = () => {
+      window.removeEventListener("keydown", ctx.onKey);
+      stopAudio();
+      el.remove();
+      trainCtx = null;
+      document.body.classList.remove("sheet-open");
+    };
+    ctx.onKey = (e) => {
+      if (e.key === "Escape") ctx.close();
+    };
+    window.addEventListener("keydown", ctx.onKey);
+
+    el.addEventListener("click", (e) => {
+      if (ctx.step === 2 && !ctx.revealed && e.target.closest(".train-ar")) {
+        ctx.revealed = true;
+        renderTrain(ctx);
+        return;
+      }
+      const btn = e.target.closest("[data-tbtn]");
+      if (!btn) return;
+      const action = btn.dataset.tbtn;
+      if (action === "close" || action === "finish") ctx.close();
+      else if (action === "listen") startTrack(item.ayahs[ctx.index].key);
+      else if (action === "read") {
+        ctx.repeats++;
+        if (ctx.repeats >= 3) {
+          ctx.step = 2;
+          ctx.repeats = 0;
+          ctx.revealed = false;
+        }
+        renderTrain(ctx);
+      } else if (action === "reveal") {
+        ctx.revealed = true;
+        renderTrain(ctx);
+      } else if (action === "again") {
+        ctx.step = 0;
+        ctx.repeats = 0;
+        ctx.revealed = false;
+        renderTrain(ctx);
+      } else if (action === "next" && ctx.step < 3) {
+        ctx.step++;
+        if (ctx.step === 2) ctx.revealed = false;
+        renderTrain(ctx);
+      } else if (action === "done") {
+        markMemorized(item.ayahs[ctx.index].key, item);
+        if (ctx.index < item.ayahs.length - 1) {
+          ctx.index++;
+          ctx.step = 0;
+          ctx.repeats = 0;
+          ctx.revealed = false;
+          renderTrain(ctx);
+          startTrack(item.ayahs[ctx.index].key);
+        } else {
+          ctx.finished = true;
+          renderTrain(ctx);
+        }
+      }
+    });
+
+    renderTrain(ctx);
+    startTrack(item.ayahs[ctx.index].key);
+  }
+
+  function renderTrain(ctx) {
+    const shell = ctx.el.querySelector(".train-shell");
+    const total = ctx.item.ayahs.length;
+    const head =
+      '<div class="mode-top"><span class="mode-title">Тренировка</span><span class="mode-sub">' + esc(ctx.item.name) + "</span>" +
+      '<button class="icon-btn" data-tbtn="close" aria-label="Закрыть">' + ICONS.close + "</button></div>";
+
+    if (ctx.finished) {
+      shell.innerHTML =
+        head +
+        '<div class="train-done"><div class="empty-icon">' + ICONS.check + "</div>" +
+        "<h2>Тренировка завершена</h2>" +
+        "<p>Пройдено " + ayahWord(total) + ". Заученное добавлено в историю и в цель дня.</p>" +
+        '<button class="btn primary" data-tbtn="finish">Закрыть</button></div>';
+      return;
+    }
+
+    const ayah = ctx.item.ayahs[ctx.index];
+    const step = TRAIN_STEPS[ctx.step];
+    const progress = Math.round(((ctx.index + ctx.step / 4) / total) * 100);
+    let actions = "";
+    if (ctx.step === 0) {
+      actions = '<button class="btn ghost" data-tbtn="listen">Слушать</button><button class="btn primary" data-tbtn="next">Дальше</button>';
+    } else if (ctx.step === 1) {
+      actions = '<button class="btn ghost" data-tbtn="read">Прочитал вслух (' + ctx.repeats + "/3)</button><button class=\"btn ghost\" data-tbtn=\"next\">Дальше</button>";
+    } else if (ctx.step === 2) {
+      actions = ctx.revealed
+        ? '<button class="btn primary" data-tbtn="next">Дальше</button>'
+        : '<button class="btn primary" data-tbtn="reveal">Показать</button>';
+    } else {
+      actions = '<button class="btn ghost" data-tbtn="again">Ещё раз</button><button class="btn primary" data-tbtn="done">Заучено</button>';
+    }
+
+    shell.innerHTML =
+      head +
+      '<div class="bar train-bar"><span style="width:' + progress + '%"></span></div>' +
+      '<div class="train-card">' +
+      '<div class="train-head"><span class="eyebrow">Шаг ' + (ctx.step + 1) + " из 4 · " + step.title + '</span><span class="train-counter">Аят ' + (ctx.index + 1) + " из " + total + "</span></div>" +
+      '<div class="train-ar arabic' + (ctx.step === 2 && !ctx.revealed ? " blurred" : "") + '" dir="rtl">' + (ayah.arHtml || esc(ayah.ar)) + "</div>" +
+      (ctx.step === 3 ? '<div class="train-ru">' + esc(ayahText(ayah)) + "</div>" : "") +
+      '<p class="train-hint">' + step.hint + "</p>" +
+      '<div class="train-actions">' + actions + "</div>" +
+      "</div>" +
+      '<div class="train-foot">' + ayah.key + " · отметки сохраняются в истории</div>";
+  }
 
   // ---------------------------------------------------------- favourites ----
   function pageHead(title, sub) {
