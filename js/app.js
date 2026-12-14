@@ -353,7 +353,7 @@
         : item.kind === "occasion"
           ? " · " + item.ayahs.map((a) => a.key).join(" · ")
           : item.kind === "sunna" && item.hadith
-            ? " · " + item.hadith.label
+            ? " · " + item.hadith[0].label
             : "";
     preview.innerHTML =
       '<div class="preview-head">' +
@@ -542,7 +542,9 @@
       '<span class="reader-ar arabic" dir="rtl">' + esc(item.arName) + "</span>" +
       "</div>" +
       '<div class="why-card"><span class="eyebrow">' + (item.kind === "surah" ? "Почему важна" : item.kind === "occasion" ? "Когда читать" : item.kind === "sunna" ? "Почему важно" : "Контекст") + "</span><p>" + esc(item.why) + "</p>" +
-      (item.hadith ? '<a class="hadith-link" href="' + esc(item.hadith.url) + '" target="_blank" rel="noopener">' + esc(item.hadith.label) + " на Sunnah.com " + ICONS.arrow + "</a>" : "") +
+      (item.hadith || [])
+        .map((h) => '<a class="hadith-link" href="' + esc(h.url) + '" target="_blank" rel="noopener">' + esc(h.label) + " на Sunnah.com " + ICONS.arrow + "</a>")
+        .join("") +
       "</div>" +
       ((item.kind === "surah" && item.number !== 1) || item.basmala ? '<div class="basmala arabic" dir="rtl">' + BASMALA + "</div>" : "") +
       '<div class="reader-controls">' +

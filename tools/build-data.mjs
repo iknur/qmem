@@ -52,6 +52,7 @@ function lookupGloss(word, key, occ) {
 
 const missing = new Map();
 const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const hadithList = (h) => (h ? (Array.isArray(h) ? h : [h]) : null);
 
 function buildAyah(ayah, focus) {
   const key = `${ayah.surah}:${ayah.ayah}`;
@@ -99,7 +100,7 @@ function buildAyah(ayah, focus) {
 
 const surahs = raw.surahs.map((s) => {
   const meta = content.surahs[String(s.number)] || {};
-  return {
+  const item = {
     id: `surah-${s.number}`,
     kind: "surah",
     number: s.number,
@@ -109,9 +110,13 @@ const surahs = raw.surahs.map((s) => {
     why: meta.why || "",
     ayahs: s.ayahs.map(buildAyah),
   };
+  const h = hadithList(meta.hadith);
+  if (h) item.hadith = h;
+  return item;
 });
 
-const ayahByKey = new Map(raw.duas.map((d) => [`${d.surah}:${d.ayah}`, d]));
+const ayahPool = [...raw.surahs.flatMap((s) => s.ayahs), ...raw.duas];
+const ayahByKey = new Map(ayahPool.map((d) => [`${d.surah}:${d.ayah}`, d]));
 
 const duas = content.duas.map((d) => {
   const ayahs = d.keys.map((key) => {
@@ -126,6 +131,7 @@ const duas = content.duas.map((d) => {
     arName: d.arName,
     subtitle: d.whoRu,
     why: d.context,
+    ...(d.hadith ? { hadith: hadithList(d.hadith) } : {}),
     ayahs,
   };
 });
@@ -143,6 +149,7 @@ const occasions = (content.occasions || []).map((o) => {
     arName: o.arTitle,
     subtitle: "Дуа по случаю",
     why: o.note,
+    ...(o.hadith ? { hadith: hadithList(o.hadith) } : {}),
     ayahs,
   };
 });
@@ -160,7 +167,7 @@ const sunna = (content.sunna || []).map((o) => {
     arName: o.arName,
     subtitle: o.subtitle,
     why: o.why,
-    hadith: o.hadith,
+    hadith: hadithList(o.hadith),
     basmala: !!o.basmala,
     ayahs,
   };
