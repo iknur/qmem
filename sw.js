@@ -1,6 +1,6 @@
 /* qmem service worker: caches the app shell so the text works offline.
    Audio recitation is streamed from the CDN and needs a network connection. */
-const SHELL_CACHE = "qmem-shell-v5";
+const SHELL_CACHE = "qmem-shell-v6";
 const SHELL = [
   "./",
   "./index.html",

@@ -31,6 +31,8 @@ const DUAS = [
   "18:1", "18:2", "18:3", "18:4", "18:5", "18:6", "18:7", "18:8", "18:9", "18:10", // al-Kahf, first 10
   "2:255", // Ayat al-Kursi
   "2:285", "2:286", // last two ayahs of al-Baqarah
+  "14:37", // Ibrahim leaving his family
+  "12:64", "12:83", "12:86", // Yaqub
 ];
 
 const BASMALA = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";
