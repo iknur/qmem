@@ -443,6 +443,11 @@ a {
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 0 6px 0 14px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.search-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .search-box > svg {
   width: 18px;

@@ -245,7 +245,22 @@
       '<div id="home-body"></div>';
     $$(".segmented button").forEach((b) =>
       b.addEventListener("click", () => {
-        location.hash = b.dataset.mode === "search" ? "#/home/search" : "#/home";
+        const nextMode = b.dataset.mode;
+        const hash = nextMode === "search" ? "#/home/search" : "#/home";
+        // Render synchronously inside the tap gesture so Android can open the
+        // keyboard for the search field; a hashchange re-render would steal focus.
+        if (location.hash !== hash) {
+          try {
+            history.replaceState(null, "", hash);
+          } catch (e) {
+            location.hash = hash;
+          }
+        }
+        renderHome(nextMode);
+        if (nextMode === "search") {
+          const input = $("#search-input");
+          if (input) input.focus();
+        }
       })
     );
     if (mode === "search") renderSearch();
@@ -347,10 +362,12 @@
 
     const input = $("#search-input");
     // Tapping anywhere in the search field focuses the input (helps on mobile).
-    $(".search-box").addEventListener("click", (e) => {
+    const focusInput = (e) => {
       if (e.target.closest("#clear-search")) return;
-      input.focus();
-    });
+      if (document.activeElement !== input) input.focus();
+    };
+    $(".search-box").addEventListener("click", focusInput);
+    $(".search-box").addEventListener("touchend", focusInput, { passive: true });
     input.addEventListener("input", () => {
       searchQuery = input.value;
       $("#clear-search").hidden = !searchQuery;
